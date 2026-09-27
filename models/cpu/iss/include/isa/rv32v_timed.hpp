@@ -66,6 +66,31 @@ static inline void extract_format(int sew, uint8_t *m, uint8_t *e){
     }
 }
 
+// Targets may opt in to Snitch's per-core fmode CSR for vector floating-point
+// formats. Keep the width-based mapping for all other vector implementations.
+// Use this for both SEW and 2*SEW so widening/narrowing follows the same mode.
+static inline void extract_vector_format(Iss *iss, int sew, uint8_t *m, uint8_t *e)
+{
+    extract_format(sew, m, e);
+#ifdef CONFIG_GVSOC_ISS_VECTOR_FMODE
+    if (iss->csr_fmode.value == 3)
+    {
+        if (sew == 8)
+        {
+            *e = 4;
+            *m = 3;
+        }
+        else if (sew == 16)
+        {
+            *e = 8;
+            *m = 7;
+        }
+    }
+#else
+    (void)iss;
+#endif
+}
+
 static inline uint64_t convert_scalar_to_vector(uint64_t val, unsigned int sew)
 {
     if (ISS_REG_WIDTH < sew)
@@ -3178,7 +3203,7 @@ static inline iss_reg_t vfwadd_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3200,7 +3225,7 @@ static inline iss_reg_t vfwadd_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3221,7 +3246,7 @@ static inline iss_reg_t vfwadd_wv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3242,7 +3267,7 @@ static inline iss_reg_t vfwadd_wf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3264,7 +3289,7 @@ static inline iss_reg_t vfwsub_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3286,7 +3311,7 @@ static inline iss_reg_t vfwsub_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3307,7 +3332,7 @@ static inline iss_reg_t vfwsub_wv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3328,7 +3353,7 @@ static inline iss_reg_t vfwsub_wf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3348,7 +3373,7 @@ static inline iss_reg_t vfwmul_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3370,7 +3395,7 @@ static inline iss_reg_t vfwmul_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc)
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3391,7 +3416,7 @@ static inline iss_reg_t vfwmacc_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3414,7 +3439,7 @@ static inline iss_reg_t vfwmacc_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3436,7 +3461,7 @@ static inline iss_reg_t vfwmsac_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3459,7 +3484,7 @@ static inline iss_reg_t vfwmsac_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t pc
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3481,7 +3506,7 @@ static inline iss_reg_t vfwnmsac_vv_exec(Iss *iss, iss_insn_t *insn, iss_reg_t p
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3504,7 +3529,7 @@ static inline iss_reg_t vfwnmsac_vf_exec(Iss *iss, iss_insn_t *insn, iss_reg_t p
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant2, exp2;
-    extract_format(sewb * 2 * 8, &mant2, &exp2);
+    extract_vector_format(iss, sewb * 2 * 8, &mant2, &exp2);
     uint64_t in0 = RVV_FREG_GET(0);
     uint64_t win0 = LIB_FF_CALL4(lib_flexfloat_cvt_ff_ff_round, in0, iss->vector.exp, iss->vector.mant, exp2, mant2, 7);
     for (unsigned int i=VSTART; i<VEND; i++)
@@ -3725,7 +3750,7 @@ static inline iss_reg_t vfncvt_xu_f_w_exec(Iss *iss, iss_insn_t *insn, iss_reg_t
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant, exp;
-    extract_format(sewb * 2 * 8, &mant, &exp);
+    extract_vector_format(iss, sewb * 2 * 8, &mant, &exp);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3743,7 +3768,7 @@ static inline iss_reg_t vfncvt_x_f_w_exec(Iss *iss, iss_insn_t *insn, iss_reg_t 
 {    unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant, exp;
-    extract_format(sewb * 2 * 8, &mant, &exp);
+    extract_vector_format(iss, sewb * 2 * 8, &mant, &exp);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3795,7 +3820,7 @@ static inline iss_reg_t vfncvt_f_f_w_exec(Iss *iss, iss_insn_t *insn, iss_reg_t 
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant, exp;
-    extract_format(sewb * 2 * 8, &mant, &exp);
+    extract_vector_format(iss, sewb * 2 * 8, &mant, &exp);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3819,7 +3844,7 @@ static inline iss_reg_t vfncvt_rtz_xu_f_w_exec(Iss *iss, iss_insn_t *insn, iss_r
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant, exp;
-    extract_format(sewb * 2 * 8, &mant, &exp);
+    extract_vector_format(iss, sewb * 2 * 8, &mant, &exp);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3838,7 +3863,7 @@ static inline iss_reg_t vfncvt_rtz_x_f_w_exec(Iss *iss, iss_insn_t *insn, iss_re
     unsigned int sewb = iss->vector.sewb;
     unsigned int lmul = iss->vector.lmul;
     uint8_t mant, exp;
-    extract_format(sewb * 2 * 8, &mant, &exp);
+    extract_vector_format(iss, sewb * 2 * 8, &mant, &exp);
     for (unsigned int i=VSTART; i<VEND; i++)
     {
         if (velem_is_active(iss, i, UIM_GET(0)))
@@ -3913,7 +3938,7 @@ static inline iss_reg_t vsetvl_handle(Iss *iss, int idxRs1, int idxRd, iss_reg_t
     iss->vector.sew = iss->vector.SEW_VALUES[sew];
     iss->vector.lmul = iss->vector.LMUL_VALUES[lmul];
     iss->vector.sewb = 1 << sew;
-    extract_format(iss->vector.sewb * 8, &iss->vector.mant, &iss->vector.exp);
+    extract_vector_format(iss, iss->vector.sewb * 8, &iss->vector.mant, &iss->vector.exp);
 
     // Only update VL if an output register is specified (required by specs)
     if (idxRd)

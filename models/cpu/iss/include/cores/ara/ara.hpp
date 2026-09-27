@@ -309,6 +309,8 @@ public:
     void insn_commit(int reg, int size);
     // Return true when queue if full and ara can not accept new instructions
     bool queue_is_full() { return this->queue_full.get(); }
+    // CSR format changes must wait for queued and executing vector instructions.
+    bool queue_is_empty() { return this->nb_pending_insn.get() == 0; }
     // Return the CVA6 register value associated to the instruction being executed
     inline uint64_t current_insn_reg_get() { return current_insn_reg; }
     inline uint64_t current_insn_reg_2_get() { return current_insn_reg_2; }
