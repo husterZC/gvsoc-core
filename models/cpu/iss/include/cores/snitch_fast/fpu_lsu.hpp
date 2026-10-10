@@ -29,6 +29,7 @@ class FpuLsu : public vp::Block
 public:
 
     FpuLsu(IssWrapper &top, Iss &iss);
+    void reset(bool active) override;
 
     int data_req(iss_addr_t addr, uint8_t *data, uint8_t *memcheck_data, int size, bool is_write, int64_t &latency, int &req_id);
     int data_req_aligned(iss_addr_t addr, uint8_t *data_ptr, uint8_t *memcheck_data, int size, bool is_write, int64_t &latency, int &req_id);
@@ -51,6 +52,9 @@ public:
     vp::Trace trace;
 
     vp::IoReq io_req;
+    bool memory_pending = false;
+    void response(vp::IoReq *req);
+    vp::ClockEvent completion_event;
 #ifdef CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING
     void (*stall_callback[CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING])(FpuLsu *lsu, vp::IoReq *req);
     int stall_reg[CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING];
@@ -67,6 +71,7 @@ public:
     bool misaligned_is_write;
 
 private:
+    static void complete(vp::Block *block, vp::ClockEvent *event);
     static void load_float_resume(FpuLsu *lsu, vp::IoReq *req);
     static void store_resume(FpuLsu *lsu, vp::IoReq *req);
 

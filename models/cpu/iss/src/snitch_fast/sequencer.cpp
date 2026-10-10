@@ -234,6 +234,7 @@ iss_reg_t Sequencer::frep_handle(iss_insn_t *insn, iss_reg_t pc, bool is_inner)
 void Sequencer::fsm_handler(vp::Block *block, vp::ClockEvent *event)
 {
     Sequencer *_this = (Sequencer *)block;
+    if (_this->iss.fpu_lsu.memory_pending) return;
 
     if (_this->buffer.size() != 0)
     {

@@ -119,6 +119,10 @@ int Lsu::data_misaligned_req(iss_addr_t addr, uint8_t *data_ptr, uint8_t *memche
 
 void Lsu::data_grant(vp::Block *__this, vp::IoReq *req)
 {
+#ifdef CONFIG_GVSOC_ISS_SNITCH_FAST
+    auto lsu = reinterpret_cast<Lsu *>(__this);
+    if (req == &lsu->iss.fpu_lsu.io_req) return;
+#endif
 #ifdef CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING
     // The denied request is granted, we can now allow the core to do other accesses
     Lsu *_this = (Lsu *)__this;
@@ -131,6 +135,9 @@ void Lsu::data_response(vp::Block *__this, vp::IoReq *req)
 {
     Lsu *_this = (Lsu *)__this;
     Iss *iss = &_this->iss;
+#ifdef CONFIG_GVSOC_ISS_SNITCH_FAST
+    if (req == &iss->fpu_lsu.io_req) { iss->fpu_lsu.response(req); return; }
+#endif
 
 #ifndef CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING
     iss->exec.stalled_dec();

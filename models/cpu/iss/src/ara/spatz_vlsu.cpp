@@ -54,6 +54,8 @@ fsm_event(this, &AraVlsu::fsm_handler)
     this->ports.resize(nb_ports);
     for (int i=0; i<nb_ports; i++)
     {
+        this->ports[i].set_resp_meth(data_response);
+        this->ports[i].set_grant_meth(data_grant);
         top.new_master_port("vlsu_" + std::to_string(i), &this->ports[i], this);
     }
 
@@ -67,6 +69,7 @@ fsm_event(this, &AraVlsu::fsm_handler)
     }
 
     this->requests.resize(nb_ports * nb_outstanding_reqs);
+    this->request_info.resize(this->requests.size());
 }
 
 void AraVlsu::start()
@@ -90,6 +93,7 @@ void AraVlsu::reset(bool active)
         this->insn_last = 0;
         this->nb_waiting_insn = 0;
         this->pending_size = 0;
+        this->retirement_queue.clear();
 
         // Since the request queues are cleared with the reset, we need to put back requests
         // in each queue
@@ -206,6 +210,14 @@ void AraVlsu::handle_insn_store(AraVlsu *_this, iss_insn_t *insn)
     _this->handle_access(insn, true, insn->in_regs[1]);
 }
 
+void AraVlsu::data_response(vp::Block *block, vp::IoReq *req)
+{
+    auto self = static_cast<AraVlsu *>(block);
+    if (req->status != vp::IO_REQ_OK) self->trace.fatal("Spatz memory access failed\n");
+    auto &info = self->request_info[req - self->requests.data()];
+    info.ready = self->ara.iss.top.clock.get_cycles() + req->get_latency();
+}
+
 void AraVlsu::fsm_handler(vp::Block *__this, vp::ClockEvent *event)
 {
     AraVlsu *_this = (AraVlsu *)__this;
@@ -226,6 +238,18 @@ void AraVlsu::fsm_handler(vp::Block *__this, vp::ClockEvent *event)
         _this->event_label.event_string((char *)1, false);
 
         _this->fsm_event.disable();
+    }
+
+    // Retire in issue order and release the vector at insn_end only. The
+    // functional compute handler operates on a whole register, so partial
+    // bank responses must not enable a dependent in-place vector instruction.
+    while (!_this->retirement_queue.empty()) {
+        auto req = _this->retirement_queue.front();
+        auto &info = _this->request_info[req - _this->requests.data()];
+        if (info.ready < 0 || info.ready > _this->ara.iss.top.clock.get_cycles()) break;
+        _this->retirement_queue.pop_front();
+        --_this->insns[info.slot].nb_pending_bursts;
+        _this->req_queues[info.port]->push_back(req);
     }
 
     // Check if the first waiting instruction can be started
@@ -296,19 +320,16 @@ void AraVlsu::fsm_handler(vp::Block *__this, vp::ClockEvent *event)
 
                 req->set_data(_this->pending_velem);
 
+                auto &info = _this->request_info[req - _this->requests.data()];
+                info = {i, _this->insn_first_waiting, -1};
+                ++_this->insns[info.slot].nb_pending_bursts;
+                _this->retirement_queue.push_back(req);
                 vp::IoReqStatus err = _this->ports[i].req(req);
-
-                // For now only synchronous requests are supported, so for snitch cluster
-                // Asynchronous will be needed when having more complex interconnects behind.
-                // Then the requests should be handled properly to model the number of on-going
-                // transactions.
-                if (err != vp::IO_REQ_OK)
-                {
-                    _this->trace.fatal("Unimplemented async response");
+                if (err == vp::IO_REQ_OK || err == vp::IO_REQ_INVALID) {
+                    req->status = err;
+                    data_response(_this, req);
                 }
-
-                // Put it back now until asynchronous responses are supported
-                _this->req_queues[i]->push_back(req);
+                // v1 PENDING/DENIED retain ownership and complete via response.
 
                 // Prepare the next burst
                 if (_this->reg_indexed == -1)
@@ -325,24 +346,21 @@ void AraVlsu::fsm_handler(vp::Block *__this, vp::ClockEvent *event)
                     _this->insn_first_waiting = (_this->insn_first_waiting + 1) % AraVlsu::queue_size;
                 }
 
-                // In case chaining is enabled, notify that some elements has been handled as it
-                // might start an instruction
-                _this->ara.insn_commit(_this->pending_vreg, req->get_size());
             }
         }
+    }
 
-        // Check if the first enqueued instruction must be removed
-        if (_this->nb_pending_insn.get() > 0)
+    // Check if the first enqueued instruction must be removed
+    if (_this->nb_pending_insn.get() > 0)
+    {
+        AraVlsuPendingInsn &slot = _this->insns[_this->insn_first];
+        PendingInsn *pending_insn = slot.insn;
+        if (_this->nb_waiting_insn < _this->nb_pending_insn.get() && slot.nb_pending_bursts == 0 &&
+            pending_insn->timestamp <= _this->ara.iss.top.clock.get_cycles())
         {
-            AraVlsuPendingInsn &slot = _this->insns[_this->insn_first];
-            PendingInsn *pending_insn = slot.insn;
-            if (_this->pending_size == 0 && slot.nb_pending_bursts == 0 &&
-                pending_insn->timestamp <= _this->ara.iss.top.clock.get_cycles())
-            {
-                _this->insn_first = (_this->insn_first + 1) % AraVlsu::queue_size;
-                _this->nb_pending_insn.dec(1);
-                _this->ara.insn_end(pending_insn);
-            }
+            _this->insn_first = (_this->insn_first + 1) % AraVlsu::queue_size;
+            _this->nb_pending_insn.dec(1);
+            _this->ara.insn_end(pending_insn);
         }
     }
 }

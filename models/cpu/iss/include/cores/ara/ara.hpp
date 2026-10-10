@@ -19,6 +19,7 @@
  */
 
 #pragma once
+#include <deque>
 
 #include <queue>
 #include "cpu/iss/include/types.hpp"
@@ -103,6 +104,11 @@ public:
 private:
     // Handler for internal FSM
     static void fsm_handler(vp::Block *__this, vp::ClockEvent *event);
+    static void data_response(vp::Block *block, vp::IoReq *req);
+    static void data_grant(vp::Block *, vp::IoReq *) {}
+    struct RequestInfo { int port, slot; int64_t ready = -1; };
+    std::vector<RequestInfo> request_info;
+    std::deque<vp::IoReq *> retirement_queue;
     // Handler called when a load instruction starts to be processed, in order to initialize the FSM
     // for a read burst
     static void handle_insn_load(AraVlsu *vlsu, iss_insn_t *insn);

@@ -22,7 +22,7 @@
  #include ISS_CORE_INC(class.hpp)
 
 FpuLsu::FpuLsu(IssWrapper &top, Iss &iss)
-: vp::Block(&top, "fpu_lsu"), iss(iss)
+: vp::Block(&top, "fpu_lsu"), iss(iss), completion_event(this, complete)
 {
     iss.top.traces.new_trace("lsu", &this->trace, vp::DEBUG);
     // data.set_resp_meth(&Lsu::data_response);
@@ -231,7 +231,7 @@ void FpuLsu::store_resume(FpuLsu *lsu, vp::IoReq *req)
 void FpuLsu::load_float_resume(FpuLsu *lsu, vp::IoReq *req)
 {
 #ifdef CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING
-    int req_id = *((int *)req->arg_get(0));
+    int req_id = 0; // FPU LSU retains one request independently of integer LSU slots.
     int reg = lsu->stall_reg[req_id];
     int stall_size = lsu->stall_size[req_id];
 #else
@@ -319,9 +319,8 @@ int FpuLsu::data_req_aligned(iss_addr_t addr, uint8_t *data_ptr, uint8_t *memche
     }
 
     this->trace.msg(vp::Trace::LEVEL_TRACE, "Waiting for asynchronous response\n");
-    // TODO stall FPU SS instead of core
-    this->trace.fatal("Unimplemented asynchronous response\n");
-    // this->iss.exec.insn_stall();
+    this->memory_pending = true;
+    this->iss.exec.insn_stall();
     return err;
 }
 
@@ -364,9 +363,12 @@ int FpuLsu::data_misaligned_req(iss_addr_t addr, uint8_t *data_ptr, uint8_t *mem
 
 int FpuLsu::data_req(iss_addr_t addr, uint8_t *data_ptr, uint8_t *memcheck_data, int size, bool is_write, int64_t &latency, int &req_id)
 {
-#if !defined(CONFIG_GVSOC_ISS_HANDLE_MISALIGNED)
+#if defined(CONFIG_GVSOC_ISS_ASYNC_FPU_LSU)
+    // The bank fabric splits regular accesses, including an 8-byte FP load.
+    return this->data_req_aligned(addr, data_ptr, memcheck_data, size, is_write, latency, req_id);
+#elif !defined(CONFIG_GVSOC_ISS_HANDLE_MISALIGNED)
 
-    return this->data_req_aligned(addr, data_ptr, memcheck_data, size, is_write, latency);
+    return this->data_req_aligned(addr, data_ptr, memcheck_data, size, is_write, latency, req_id);
 
 #else
 
@@ -378,5 +380,35 @@ int FpuLsu::data_req(iss_addr_t addr, uint8_t *data_ptr, uint8_t *memcheck_data,
     else
         return this->data_misaligned_req(addr, data_ptr, memcheck_data, size, is_write, latency);
 
+#endif
+}
+
+void FpuLsu::reset(bool active)
+{
+    if (active)
+    {
+        completion_event.cancel();
+        memory_pending = false;
+        misaligned_size = 0;
+    }
+}
+
+void FpuLsu::response(vp::IoReq *req)
+{
+    if (req->status != vp::IO_REQ_OK) trace.fatal("Floating-point memory access failed\n");
+    pending_latency = req->get_latency() + 1;
+    completion_event.enqueue(pending_latency);
+}
+
+void FpuLsu::complete(vp::Block *block, vp::ClockEvent *)
+{
+    auto self = static_cast<FpuLsu *>(block);
+    self->memory_pending = false;
+    self->pending_latency = 0;
+    self->iss.exec.stalled_dec();
+#ifdef CONFIG_GVSOC_ISS_LSU_NB_OUTSTANDING
+    self->stall_callback[0](self, &self->io_req);
+#else
+    self->stall_callback(self, &self->io_req);
 #endif
 }
